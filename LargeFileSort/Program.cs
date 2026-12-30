@@ -2,38 +2,29 @@
 using LargeFileSort.Mergers;
 using LargeFileSort.Preparators;
 using LargeFileSort.Sorts;
-using LargeFileSort.Sorts.Abstract;
 
 namespace LargeFileSort;
 
-class Program
+internal static class Program
 {
-    static void Main(string[] args)
+    private const long DefaultChunkSizeBytes = 1_000_000_000; // 1 GB
+
+    private static void Main(string[] args)
     {
         var path = Console.ReadLine();
-        if (string.IsNullOrEmpty(path))
-        {
-            throw new ArgumentNullException(nameof(path));
-        }
-        
-        var result = BuildSorter<KeyValueFileLine>().SortAndSave(path);
-        
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+
+        var result = BuildSorter<KeyValueFileLine>(KeyValueFileLine.AverageSizeBytes).SortAndSave(path);
+
         Console.WriteLine(result);
     }
 
-    private static IFileSort<T> BuildSorter<T>() where T : IFileLine, new()
+    private static ExternalMergeFileSort<T> BuildSorter<T>(int averageLineSizeBytes)
+        where T : IFileLine<T>
     {
-        // Heap merger is better
-        var heapMerger = new HeapMerger<T>();
-        var twoWayMerger = new TwoWayRecursiveMerger<T>();
+        var merger = new HeapMerger<T>();
+        var preparator = new FixedSizeChunkPreparator<T>(averageLineSizeBytes, DefaultChunkSizeBytes);
 
-        // Large is good for ~10Gb file
-        const long chunkSmallSizeBytes = 100 * 1000000; // 100Mb
-        const long chunkMediumSizeBytes = 500 * 1000000; // 500Mb
-        const long chunkLargeSizeBytes = 1000 * 1000000; // 1Gb
-        
-        var preparator = new FixedSizeChunkPreparator<T>(KeyValueFileLine.AverageSizeBytes, chunkLargeSizeBytes);
-        
-        return new ExternalMergeFileSort<T>(heapMerger, preparator);
+        return new ExternalMergeFileSort<T>(merger, preparator);
     }
 }
