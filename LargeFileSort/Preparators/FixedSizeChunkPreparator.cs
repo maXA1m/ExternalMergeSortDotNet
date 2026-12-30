@@ -1,95 +1,98 @@
-using System.Text;
 using LargeFileSort.Entities;
 using LargeFileSort.Preparators.Abstract;
 
 namespace LargeFileSort.Preparators;
 
-public class FixedSizeChunkPreparator<T> : IPreparator<T> where T : IFileLine, new()
+public sealed class FixedSizeChunkPreparator<T> : IPreparator<T>
+    where T : IFileLine<T>
 {
-    private readonly long _maxChunkSizeBytes;
-    private readonly long _averageLineSizeBytes;
-
-    // Makes chunk size smaller than actual RAM
-    // It is recommended to set higher values in real scenarios
-    // In practise, however, C# works better with smaller chunks
+    // Limits chunk buffer to a fraction of available memory to leave room for sorting overhead and GC.
     private const double MaxMemoryUsageAllowed = 0.2;
-    
+
+    private readonly long _maxChunkSizeBytes;
+    private readonly int _averageLineSizeBytes;
+
     public FixedSizeChunkPreparator(int averageLineSizeBytes, long? chunkSizeBytes = null)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(averageLineSizeBytes);
+
+        if (chunkSizeBytes.HasValue)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(chunkSizeBytes.Value);
+        }
+
         var memoryInfo = GC.GetGCMemoryInfo();
-        var totalMemoryBytes = memoryInfo.TotalAvailableMemoryBytes;
+        var memoryLimitBytes = Math.Max(1L, (long)(memoryInfo.TotalAvailableMemoryBytes * MaxMemoryUsageAllowed));
 
         _averageLineSizeBytes = averageLineSizeBytes;
-        _maxChunkSizeBytes = (long) (totalMemoryBytes * MaxMemoryUsageAllowed);
-
-        if (chunkSizeBytes is > 100)
-        {
-            _maxChunkSizeBytes = Math.Min(_maxChunkSizeBytes, chunkSizeBytes.Value);
-        }
+        _maxChunkSizeBytes = chunkSizeBytes.HasValue
+            ? Math.Min(memoryLimitBytes, chunkSizeBytes.Value)
+            : memoryLimitBytes;
     }
-    
-    public List<string> PrepareChunks(string path, string tempFolder)
+
+    public IReadOnlyList<string> PrepareChunks(string path, string tempFolder)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        ArgumentException.ThrowIfNullOrWhiteSpace(tempFolder);
+
         Directory.CreateDirectory(tempFolder);
-        
-        // Allocate only what that file needs
+
         var fileSizeBytes = new FileInfo(path).Length;
-        var chunkItemsCount = Math.Min(_maxChunkSizeBytes, fileSizeBytes) / _averageLineSizeBytes;
-
-        var items = new List<T>((int)Math.Min(chunkItemsCount, int.MaxValue - 1));
-        var chunks = new List<string>();
-
-        using var reader = new StreamReader(path, Encoding.ASCII, true);
-        
-        var windowBytes = 0L;
-        var line = reader.ReadLine();
-        while (!string.IsNullOrEmpty(line))
+        if (fileSizeBytes == 0)
         {
-            items.Add(new T
-            {
-                OriginalLine = line
-            });
+            return [];
+        }
 
-            windowBytes += Encoding.ASCII.GetByteCount(line) + Environment.NewLine.Length;
-            
-            // Avoid list resize
-            if (windowBytes >= _maxChunkSizeBytes || items.Count == items.Capacity)
+        var estimatedItems = Math.Min(_maxChunkSizeBytes, fileSizeBytes) / _averageLineSizeBytes;
+        var initialCapacity = (int)Math.Clamp(estimatedItems, 16, Array.MaxLength);
+
+        var items = new List<T>(initialCapacity);
+        var chunks = new List<string>();
+        var newLineByteCount = FileIoDefaults.Utf8NoBom.GetByteCount(Environment.NewLine);
+
+        using var reader = FileIoDefaults.OpenReader(path);
+
+        var windowBytes = 0L;
+        while (reader.ReadLine() is { } line)
+        {
+            if (line.Length == 0)
             {
-                var chunkPath = Path.Combine(tempFolder, $"chunk_{Guid.NewGuid():N}.txt");
-                SortAndSaveChunk(chunkPath, items);
-                    
-                chunks.Add(chunkPath);
-                items.Clear();
-                
-                windowBytes = 0;
+                continue;
             }
 
-            line = reader.ReadLine();
+            items.Add(T.Parse(line));
+            windowBytes += FileIoDefaults.Utf8NoBom.GetByteCount(line) + newLineByteCount;
+
+            if (windowBytes >= _maxChunkSizeBytes)
+            {
+                chunks.Add(SortAndSaveChunk(tempFolder, items));
+                items.Clear();
+                windowBytes = 0;
+            }
         }
 
         if (items.Count > 0)
         {
-            var chunkPath = Path.Combine(tempFolder, $"chunk_{Guid.NewGuid():N}.txt");
-            
-            SortAndSaveChunk(chunkPath, items);
-                    
-            chunks.Add(chunkPath);
+            chunks.Add(SortAndSaveChunk(tempFolder, items));
             items.Clear();
         }
 
         return chunks;
     }
 
-    private static void SortAndSaveChunk(string chunkPath, List<T> items)
+    private static string SortAndSaveChunk(string tempFolder, List<T> items)
     {
-        // Assume it is 3-way QuickSort
+        // List<T>.Sort uses IntroSort (QuickSort + HeapSort + InsertionSort).
         items.Sort();
-        
-        using var writer = new StreamWriter(chunkPath, false, Encoding.ASCII);
-        
+
+        var chunkPath = Path.Combine(tempFolder, $"chunk_{Guid.NewGuid():N}.txt");
+        using var writer = FileIoDefaults.OpenWriter(chunkPath);
+
         foreach (var item in items)
         {
             writer.WriteLine(item.OriginalLine);
         }
+
+        return chunkPath;
     }
 }

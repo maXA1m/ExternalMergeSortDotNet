@@ -2,7 +2,7 @@ using LargeFileSort.Entities;
 
 namespace LargeFileSort.Preparators.Abstract;
 
-public interface IPreparator<T> where T : IFileLine, new()
+public interface IPreparator<T> where T : IFileLine<T>
 {
-    List<string> PrepareChunks(string path, string tempFolder);
+    IReadOnlyList<string> PrepareChunks(string path, string tempFolder);
 }

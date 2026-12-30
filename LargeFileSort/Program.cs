@@ -1,39 +1,113 @@
-﻿using LargeFileSort.Entities;
+﻿using System.Diagnostics;
+using System.Globalization;
+using LargeFileSort.Entities;
 using LargeFileSort.Mergers;
+using LargeFileSort.Mergers.Abstract;
 using LargeFileSort.Preparators;
 using LargeFileSort.Sorts;
-using LargeFileSort.Sorts.Abstract;
 
 namespace LargeFileSort;
 
-class Program
+internal static class Program
 {
-    static void Main(string[] args)
+    private const long BytesInMegabyte = 1_000_000;
+    private const long DefaultChunkSizeMb = 500;
+
+    private static int Main(string[] args)
     {
-        var path = Console.ReadLine();
-        if (string.IsNullOrEmpty(path))
+        if (args.Any(arg => arg is "-h" or "--help"))
         {
-            throw new ArgumentNullException(nameof(path));
+            PrintUsage();
+            return 0;
         }
-        
-        var result = BuildSorter<KeyValueFileLine>().SortAndSave(path);
-        
-        Console.WriteLine(result);
+
+        string? inputPath = null;
+        var mergerName = "heap";
+        var chunkSizeMb = DefaultChunkSizeMb;
+
+        for (var i = 0; i < args.Length; i++)
+        {
+            switch (args[i])
+            {
+                case "--merger" when i + 1 < args.Length:
+                    mergerName = args[++i];
+                    break;
+                case "--chunk-mb" when i + 1 < args.Length:
+                    if (!long.TryParse(args[++i], NumberStyles.Integer, CultureInfo.InvariantCulture, out chunkSizeMb) || chunkSizeMb <= 0)
+                    {
+                        Console.Error.WriteLine("Error: --chunk-mb must be a positive integer.");
+                        return 1;
+                    }
+
+                    break;
+                default:
+                    if (args[i].StartsWith('-'))
+                    {
+                        Console.Error.WriteLine($"Error: Unknown or incomplete option '{args[i]}'.");
+                        PrintUsage();
+                        return 1;
+                    }
+
+                    inputPath ??= args[i];
+                    break;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(inputPath))
+        {
+            Console.Write("Enter input file path: ");
+            inputPath = Console.ReadLine();
+        }
+
+        if (string.IsNullOrWhiteSpace(inputPath))
+        {
+            Console.Error.WriteLine("Error: Input file path is required.");
+            PrintUsage();
+            return 1;
+        }
+
+        try
+        {
+            var sorter = BuildSorter<KeyValueFileLine>(
+                mergerName,
+                KeyValueFileLine.AverageSizeBytes,
+                chunkSizeMb * BytesInMegabyte);
+
+            var stopwatch = Stopwatch.StartNew();
+            var outputPath = sorter.SortAndSave(inputPath);
+            stopwatch.Stop();
+
+            Console.WriteLine($"Sorted file saved to: {outputPath} ({stopwatch.Elapsed.TotalSeconds:F2}s)");
+            return 0;
+        }
+        catch (Exception ex) when (ex is ArgumentException or FileNotFoundException or FormatException or IOException)
+        {
+            Console.Error.WriteLine($"Error: {ex.Message}");
+            return 1;
+        }
     }
 
-    private static IFileSort<T> BuildSorter<T>() where T : IFileLine, new()
+    private static ExternalMergeFileSort<T> BuildSorter<T>(string mergerName, int averageLineSizeBytes, long chunkSizeBytes)
+        where T : IFileLine<T>
     {
-        // Heap merger is better
-        var heapMerger = new HeapMerger<T>();
-        var twoWayMerger = new TwoWayRecursiveMerger<T>();
+        IMerger<T> merger = mergerName.ToLowerInvariant() switch
+        {
+            "heap" => new HeapMerger<T>(),
+            "twoway" => new TwoWayRecursiveMerger<T>(),
+            _ => throw new ArgumentException($"Unsupported merger '{mergerName}'. Expected 'heap' or 'twoway'.")
+        };
 
-        // Large is good for ~10Gb file
-        const long chunkSmallSizeBytes = 100 * 1000000; // 100Mb
-        const long chunkMediumSizeBytes = 500 * 1000000; // 500Mb
-        const long chunkLargeSizeBytes = 1000 * 1000000; // 1Gb
-        
-        var preparator = new FixedSizeChunkPreparator<T>(KeyValueFileLine.AverageSizeBytes, chunkLargeSizeBytes);
-        
-        return new ExternalMergeFileSort<T>(heapMerger, preparator);
+        var preparator = new FixedSizeChunkPreparator<T>(averageLineSizeBytes, chunkSizeBytes);
+        return new ExternalMergeFileSort<T>(merger, preparator);
+    }
+
+    private static void PrintUsage()
+    {
+        Console.WriteLine("Usage: LargeFileSort <input-path> [--merger heap|twoway] [--chunk-mb <size>]");
+        Console.WriteLine();
+        Console.WriteLine("Options:");
+        Console.WriteLine("  --merger <heap|twoway>  Merge strategy to use (default: heap)");
+        Console.WriteLine($"  --chunk-mb <size>       Maximum in-memory chunk size in MB (default: {DefaultChunkSizeMb})");
+        Console.WriteLine("  -h, --help              Show this help message");
     }
 }

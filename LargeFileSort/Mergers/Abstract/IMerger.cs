@@ -2,7 +2,7 @@ using LargeFileSort.Entities;
 
 namespace LargeFileSort.Mergers.Abstract;
 
-public interface IMerger<T> where T : IFileLine, new()
-{ 
-    string MergeChunks(List<string> chunks, string tempFolder);
+public interface IMerger<T> where T : IFileLine<T>
+{
+    string MergeChunks(IReadOnlyList<string> chunks, string tempFolder);
 }
