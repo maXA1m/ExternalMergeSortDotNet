@@ -109,6 +109,8 @@ public class ExternalMergeFileSortTests
     }
     
     [Test]
+    [Explicit("Generates multi-GB files; run manually for stress testing.")]
+    [Category("Stress")]
     [TestCase(1000, null)]
     [TestCase(1000, 100 * 1000000)]
     [TestCase(10000, null)]
@@ -141,6 +143,8 @@ public class ExternalMergeFileSortTests
     }
     
     [Test]
+    [Explicit("Generates multi-GB files; run manually for stress testing.")]
+    [Category("Stress")]
     [TestCase(1000, null)]
     [TestCase(1000, 100 * 1000000)]
     [TestCase(10000, null)]
@@ -170,28 +174,5 @@ public class ExternalMergeFileSortTests
         // Cleanup
         File.Delete(result);
         File.Delete(filePath);
-    }
-    
-    //[Test]
-    public void HeapMerger_GenerateAndSort1GbOfData_WithMoreThan16384Chunks_ShouldFail()
-    {
-        // Arrange
-        var merger = new HeapMerger<KeyValueFileLine>();
-        var preparator = new FixedSizeChunkPreparator<KeyValueFileLine>(KeyValueFileLine.AverageSizeBytes, 50000);
-        
-        var sorter = new ExternalMergeFileSort<KeyValueFileLine>(merger, preparator);
-        
-        var folder = Directory.GetCurrentDirectory();
-        var tempPath = Path.Combine(folder, "temp");
-        var filePath = Path.Combine(folder, $"unsorted_{Guid.NewGuid():N}.txt");
-        
-        TestFileGenerator.GenerateRandom(filePath, 1000);
-        
-        // Assert
-        Assert.Throws<Exception>(() => sorter.SortAndSave(filePath));
-        
-        // Cleanup
-        File.Delete(filePath);
-        Directory.Delete(tempPath, true);
     }
 }
