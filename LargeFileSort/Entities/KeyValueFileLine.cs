@@ -10,11 +10,11 @@ public class KeyValueFileLine : IFileLine
     // public string Value => 
     //     OriginalLine.Substring(OriginalLine.IndexOf(Separator, 1, StringComparison.Ordinal) + 1);
     
-    public string OriginalLine { get; init; }
+    public string OriginalLine { get; init; } = string.Empty;
 
     public static int AverageSizeBytes => 200;
 
-    public int CompareTo(IFileLine other)
+    public int CompareTo(IFileLine? other)
     {
         if (other is not KeyValueFileLine line)
         {
