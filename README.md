@@ -1,30 +1,87 @@
 # ExternalMergeSortDotNet
-External Merge Sort implementation for C# .NET with Tests.
 
-Implements both `two-way recursive merge` and `k-way heap merge`.
+[![CI](https://github.com/maXA1m/ExternalMergeSortDotNet/actions/workflows/ci.yml/badge.svg)](https://github.com/maXA1m/ExternalMergeSortDotNet/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-# Example
-The input is a large text file, where each line is a `Number. String`.
+An educational C# / .NET implementation of **External Merge Sort** for sorting text files that exceed available RAM (e.g., 10 GB–100 GB+).
 
-For example:
-```
+Includes both **k-way min-heap merge** (`HeapMerger`) and **two-way recursive merge** (`TwoWayRecursiveMerger`), a test file generator utility, and an NUnit test suite.
+
+## Problem Statement
+
+Given a large text file where each line follows the format `<Number>. <String>`:
+
+```text
 415. Apple
 30432. Something something something
 1. Apple
 32. Cherry is the best
 2. Banana is yellow
-   Both parts can be repeated within the file. You need to get another file as output, where all the lines are sorted. Sorting criteria: String part is compared first, if it matches then Number.
 ```
 
-Those in the example above, it should be:
-```
+Both the `Number` and `String` parts may repeat across lines. Produce a sorted output file ordered by:
+1. The `String` part (lexicographical / ordinal ascending).
+2. The `Number` part (numeric ascending) when the `String` parts are equal.
+
+Expected output for the example above:
+
+```text
 1. Apple
 415. Apple
 2. Banana is yellow
 32. Cherry is the best
 30432. Something something something
 ```
-You need to write two programs:
 
-1. A utility for creating a test file of a given size. The result of the work should be a text file of the type described above. There must be some number of lines with the same String part.
-2. The actual sorter. An important point, the file can be very large. The size of ~100Gb will be used for testing.
+## How It Works
+
+External merge sort splits the work into two phases so memory usage stays bounded regardless of file size:
+
+1. **Split & Sort (`FixedSizeChunkPreparator`)**
+   - Streams the input file sequentially into fixed-size chunks bounded by a configurable byte limit (and available memory).
+   - Sorts each chunk in memory (`List<T>.Sort()`, which uses IntroSort) and writes it to a temporary sorted run file.
+
+2. **Merge (`IMerger<T>`)**
+   - **`HeapMerger<T>` (default, recommended):** Performs a $k$-way merge using a min-heap (`PriorityQueue`). Reads all sorted runs in $O(N \log K)$ time with minimal disk I/O passes (using bounded fan-in multi-pass merging when chunk counts exceed the open-file limit).
+   - **`TwoWayRecursiveMerger<T>`:** Recursively merges pairs of sorted runs in a binary merge tree. Simpler conceptually, but performs $O(\log K)$ full disk read/write passes.
+
+## Project Structure
+
+| Project | Description |
+| --- | --- |
+| `LargeFileSort` | External merge sort implementation and CLI runner |
+| `TestFileGeneratorTool` | Utility for generating large random test files with duplicate string keys |
+| `Tests` | NUnit unit and integration test suite |
+
+## Getting Started
+
+### Prerequisites
+
+- [.NET 10 SDK](https://dotnet.microsoft.com/download)
+
+### Build & Test
+
+```bash
+dotnet build
+dotnet test
+```
+
+> Large multi-GB stress tests are marked `[Explicit]` so `dotnet test` completes in seconds. Run them manually from your IDE or with `--filter "Category=Stress"` if you want to benchmark multi-GB files.
+
+### Run
+
+Generate a sample unsorted file:
+
+```bash
+dotnet run --project TestFileGeneratorTool
+```
+
+Sort a file:
+
+```bash
+dotnet run --project LargeFileSort
+```
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
