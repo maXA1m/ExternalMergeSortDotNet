@@ -5,44 +5,51 @@ using LargeFileSort.Sorts.Abstract;
 
 namespace LargeFileSort.Sorts;
 
-public class ExternalMergeFileSort<T>(IMerger<T> merger, IPreparator<T> preparator) : IFileSort<T>
-    where T : IFileLine, new()
+public sealed class ExternalMergeFileSort<T>(IMerger<T> merger, IPreparator<T> preparator) : IFileSort<T>
+    where T : IFileLine<T>
 {
     private readonly IMerger<T> _merger = merger ?? throw new ArgumentNullException(nameof(merger));
     private readonly IPreparator<T> _preparator = preparator ?? throw new ArgumentNullException(nameof(preparator));
 
     public string SortAndSave(string path)
     {
-        if (string.IsNullOrEmpty(path) || !File.Exists(path))
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+
+        var fullPath = Path.GetFullPath(path);
+        if (!File.Exists(fullPath))
         {
-            throw new ArgumentNullException(nameof(path));
+            throw new FileNotFoundException("Input file not found.", fullPath);
         }
 
-        var folder = Path.GetDirectoryName(path);
-        var tempFolder = Path.Combine(folder, "temp");
-        var sortedFilePath = Path.Combine(folder, $"{Path.GetFileNameWithoutExtension(path)}_sorted.txt");
+        var folder = Path.GetDirectoryName(fullPath) ?? Directory.GetCurrentDirectory();
+        var tempFolder = Path.Combine(folder, $".sort_temp_{Guid.NewGuid():N}");
+        var sortedFilePath = Path.Combine(
+            folder,
+            $"{Path.GetFileNameWithoutExtension(fullPath)}_sorted{Path.GetExtension(fullPath)}");
 
-        // Prepare and sort chunks
-        var chunks = _preparator.PrepareChunks(path, tempFolder);
-        if (chunks.Count == 0)
+        Directory.CreateDirectory(tempFolder);
+        try
         {
-            return path;
-        }
+            var chunks = _preparator.PrepareChunks(fullPath, tempFolder);
+            if (chunks.Count == 0)
+            {
+                using var _ = File.Create(sortedFilePath);
+                return sortedFilePath;
+            }
 
-        if (chunks.Count == 1)
-        {
-            File.Move(chunks.Single(), sortedFilePath);
+            var finalChunk = chunks.Count == 1
+                ? chunks[0]
+                : _merger.MergeChunks(chunks, tempFolder);
+
+            File.Move(finalChunk, sortedFilePath, overwrite: true);
             return sortedFilePath;
         }
-
-        var finalChunk = _merger.MergeChunks(chunks, tempFolder);
-
-        // Rename and move final file
-        File.Move(finalChunk, sortedFilePath);
-
-        // Delete temp directory with chunks
-        Directory.Delete(tempFolder, true);
-
-        return sortedFilePath;
+        finally
+        {
+            if (Directory.Exists(tempFolder))
+            {
+                Directory.Delete(tempFolder, recursive: true);
+            }
+        }
     }
 }

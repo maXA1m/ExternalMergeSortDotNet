@@ -70,17 +70,19 @@ dotnet test
 
 ### Run
 
-Generate a sample unsorted file:
+Generate a sample unsorted file (e.g., 100 MB with an optional seed):
 
 ```bash
-dotnet run --project TestFileGeneratorTool
+dotnet run --project TestFileGeneratorTool -- unsorted.txt 100 --seed 42
 ```
 
-Sort a file:
+Sort the file (defaults to `--merger heap` and `--chunk-mb 500`):
 
 ```bash
-dotnet run --project LargeFileSort
+dotnet run --project LargeFileSort -- unsorted.txt --merger heap --chunk-mb 250
 ```
+
+Both tools also support `--help` and fall back to interactive prompts when run without arguments.
 
 ## License
 

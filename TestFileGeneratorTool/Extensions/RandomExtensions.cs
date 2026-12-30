@@ -2,20 +2,31 @@ namespace TestFileGeneratorTool.Extensions;
 
 public static class RandomExtensions
 {
-    public static IEnumerable<string> NextStrings(this Random random, string allowedChars, int minLength, int maxLength, int count)
+    public static string NextString(this Random random, string allowedChars, int minLength, int maxLength)
     {
-        var chars = new char[maxLength];
-        var setLength = allowedChars.Length;
-        while (count-- > 0)
-        {
-            var stringLength = random.Next(minLength, maxLength + 1);
-            for (int i = 0; i < stringLength; i++)
-            {
-                chars[i] = allowedChars[random.Next(setLength)];
-            }
+        ArgumentNullException.ThrowIfNull(random);
+        ArgumentException.ThrowIfNullOrEmpty(allowedChars);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(minLength);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxLength, minLength);
 
-            yield return new string(chars, 0, stringLength);
-        }
+        var length = random.Next(minLength, maxLength + 1);
+        return string.Create(length, (random, allowedChars), static (span, state) =>
+        {
+            var (rng, chars) = state;
+            for (var i = 0; i < span.Length; i++)
+            {
+                span[i] = chars[rng.Next(chars.Length)];
+            }
+        });
     }
 
+    public static IEnumerable<string> NextStrings(this Random random, string allowedChars, int minLength, int maxLength, int count)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+
+        for (var i = 0; i < count; i++)
+        {
+            yield return random.NextString(allowedChars, minLength, maxLength);
+        }
+    }
 }

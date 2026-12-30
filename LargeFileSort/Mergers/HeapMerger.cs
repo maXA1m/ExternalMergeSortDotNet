@@ -1,86 +1,135 @@
-using System.Text;
 using LargeFileSort.Entities;
 using LargeFileSort.Mergers.Abstract;
 
 namespace LargeFileSort.Mergers;
 
-public class HeapMerger<T> : IMerger<T> where T : IFileLine, new()
+public sealed class HeapMerger<T> : IMerger<T>
+    where T : IFileLine<T>
 {
-    public string MergeChunks(List<string> chunks, string tempFolder)
+    public const int DefaultMaxMergeWays = 128;
+
+    private readonly int _maxMergeWays;
+
+    public HeapMerger(int maxMergeWays = DefaultMaxMergeWays)
     {
-        // Save streams to use and dispose later
-        var readers = new List<(string ChunkName, StreamReader Reader)>();
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxMergeWays, 2);
+        _maxMergeWays = maxMergeWays;
+    }
+
+    public string MergeChunks(IReadOnlyList<string> chunks, string tempFolder)
+    {
+        ArgumentNullException.ThrowIfNull(chunks);
+        ArgumentException.ThrowIfNullOrWhiteSpace(tempFolder);
+
+        if (chunks.Count == 0)
+        {
+            throw new ArgumentException("At least one chunk is required.", nameof(chunks));
+        }
+
+        IReadOnlyList<string> currentPass = chunks;
+        while (currentPass.Count > 1)
+        {
+            var nextPass = new List<string>((currentPass.Count + _maxMergeWays - 1) / _maxMergeWays);
+
+            for (var offset = 0; offset < currentPass.Count; offset += _maxMergeWays)
+            {
+                var batchSize = Math.Min(_maxMergeWays, currentPass.Count - offset);
+                if (batchSize == 1)
+                {
+                    nextPass.Add(currentPass[offset]);
+                    continue;
+                }
+
+                var batch = new List<string>(batchSize);
+                for (var i = 0; i < batchSize; i++)
+                {
+                    batch.Add(currentPass[offset + i]);
+                }
+
+                nextPass.Add(MergeBatch(batch, tempFolder));
+            }
+
+            currentPass = nextPass;
+        }
+
+        return currentPass[0];
+    }
+
+    private static string MergeBatch(List<string> batch, string tempFolder)
+    {
+        var readers = new List<(string ChunkPath, StreamReader Reader)>(batch.Count);
         try
         {
-            // The upper limit on files opened by .NET is governed by the limit imposed on the Win32 API CreateFile, which is 16384
-            readers.AddRange(
-                chunks.Select(chunkPath => (chunkPath, new StreamReader(chunkPath, Encoding.ASCII, true))));
-
-            // Initialise heap
-            var queue = new PriorityQueue<(string ChunkName, StreamReader Reader), T>(readers.Count);
-            foreach (var reader in readers)
+            var queue = new PriorityQueue<(string ChunkPath, StreamReader Reader), T>(batch.Count);
+            foreach (var chunkPath in batch)
             {
-                var line = reader.Reader.ReadLine();
-                if (string.IsNullOrEmpty(line))
+                var reader = FileIoDefaults.OpenReader(chunkPath);
+                var entry = (chunkPath, reader);
+                readers.Add(entry);
+
+                var line = ReadNextNonEmptyLine(reader);
+                if (line is not null)
                 {
-                    throw new InvalidDataException();
-                }
-
-                queue.Enqueue(reader, new T
-                {
-                    OriginalLine = line
-                });
-            }
-
-            var finalChunkPath = Path.Combine(tempFolder, $"chunk_{Guid.NewGuid().ToString()}.txt");
-            
-            // Merge k sorted chunks into one
-            using var writer = new StreamWriter(finalChunkPath, false, Encoding.ASCII);
-            while (queue.Count > 0)
-            {
-                var count = queue.Count;
-                while (count-- > 0)
-                {
-                    if (!queue.TryDequeue(out var reader, out var fileLine))
-                    {
-                        continue;
-                    }
-
-                    writer.WriteLine(fileLine.OriginalLine);
-
-                    var line = reader.Reader.ReadLine();
-                    if (string.IsNullOrEmpty(line))
-                    {
-                        // Delete merged file
-                        try
-                        {
-                            reader.Reader.Close();
-                            File.Delete(reader.ChunkName);
-                        }
-                        catch
-                        {
-                            // Ignored to do not fail sorting
-                        }
-
-                        continue;
-                    }
-
-                    queue.Enqueue(reader, new T
-                    {
-                        OriginalLine = line
-                    });
+                    queue.Enqueue(entry, T.Parse(line));
                 }
             }
 
-            return finalChunkPath;
+            var mergedChunkPath = Path.Combine(tempFolder, $"chunk_{Guid.NewGuid():N}.txt");
+            using var writer = FileIoDefaults.OpenWriter(mergedChunkPath);
+
+            while (queue.TryDequeue(out var entry, out var fileLine))
+            {
+                writer.WriteLine(fileLine.OriginalLine);
+
+                var nextLine = ReadNextNonEmptyLine(entry.Reader);
+                if (nextLine is not null)
+                {
+                    queue.Enqueue(entry, T.Parse(nextLine));
+                }
+                else
+                {
+                    CloseAndDeleteQuietly(entry.ChunkPath, entry.Reader);
+                }
+            }
+
+            return mergedChunkPath;
         }
         finally
         {
-            // Dispose chunk readers
-            foreach (var (_, reader) in readers)
+            foreach (var (chunkPath, reader) in readers)
             {
-                reader.Dispose();
+                CloseAndDeleteQuietly(chunkPath, reader);
             }
+        }
+    }
+
+    private static string? ReadNextNonEmptyLine(StreamReader reader)
+    {
+        while (reader.ReadLine() is { } line)
+        {
+            if (line.Length > 0)
+            {
+                return line;
+            }
+        }
+
+        return null;
+    }
+
+    private static void CloseAndDeleteQuietly(string chunkPath, StreamReader reader)
+    {
+        reader.Dispose();
+
+        try
+        {
+            if (File.Exists(chunkPath))
+            {
+                File.Delete(chunkPath);
+            }
+        }
+        catch (IOException)
+        {
+            // Best-effort cleanup; the temporary directory is deleted after sorting completes.
         }
     }
 }
