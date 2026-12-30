@@ -5,61 +5,109 @@ namespace TestFileGeneratorTool;
 
 public static class TestFileGenerator
 {
-    private const int MaxStringLength = 2048;
-    private const long BytesInMegabyte = 1000000; // 1048576.0
+    private const int MinStringLength = 15;
+    private const int MaxStringLength = 2_048;
+    private const int DuplicatePoolSize = 100;
+    private const double DuplicateProbability = 0.25;
+    private const int BufferSizeBytes = 64 * 1024;
+    private const long BytesInMegabyte = 1_000_000;
     private const string AllowedChars = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-    
-    public static void GenerateRandom(string filePath, int maxSizeMb)
+
+    private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+
+    public static void GenerateRandom(string filePath, int maxSizeMb, int? seed = null)
     {
-        var maxSizeBytes = maxSizeMb * BytesInMegabyte;
-        
-        const int stringsBatchSize = 5000;
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxSizeMb);
 
-        var stringRandom = new Random();
-        var numberRandom = new Random();
+        GenerateRandomBytes(filePath, maxSizeMb * BytesInMegabyte, seed);
+    }
 
-        using var stream = File.OpenWrite(filePath);
-        using var writer = new StreamWriter(stream);
-        
+    public static void GenerateRandomBytes(
+        string filePath,
+        long maxSizeBytes,
+        int? seed = null,
+        int maxStringLength = MaxStringLength)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxSizeBytes);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxStringLength, MinStringLength);
+
+        var random = seed.HasValue ? new Random(seed.Value) : Random.Shared;
+        var duplicatePool = new List<string>(DuplicatePoolSize);
+        var newLineByteCount = Utf8NoBom.GetByteCount(Environment.NewLine);
+
+        using var writer = OpenWriter(filePath);
+
         var totalBytes = 0L;
         while (totalBytes < maxSizeBytes)
         {
-            foreach (var randomString in stringRandom.NextStrings(AllowedChars, 15, MaxStringLength, stringsBatchSize))
+            string value;
+            if (duplicatePool.Count > 0 && random.NextDouble() < DuplicateProbability)
             {
-                var line = $"{numberRandom.Next()}. {randomString}";
-                
-                totalBytes += Encoding.ASCII.GetByteCount(line);
-                if (totalBytes > maxSizeBytes)
-                {
-                    return;
-                }
-
-                writer.WriteLine(line);
+                value = duplicatePool[random.Next(duplicatePool.Count)];
             }
+            else
+            {
+                value = random.NextString(AllowedChars, MinStringLength, maxStringLength);
+                if (duplicatePool.Count < DuplicatePoolSize)
+                {
+                    duplicatePool.Add(value);
+                }
+            }
+
+            var line = $"{random.Next()}. {value}";
+            var lineBytes = Utf8NoBom.GetByteCount(line) + newLineByteCount;
+
+            if (totalBytes > 0 && totalBytes + lineBytes > maxSizeBytes)
+            {
+                break;
+            }
+
+            writer.WriteLine(line);
+            totalBytes += lineBytes;
         }
     }
-    
+
     public static void GenerateFromLine(string filePath, long sizeBytes, string line)
     {
-        using var stream = File.OpenWrite(filePath);
-        using var writer = new StreamWriter(stream);
-        
-        var lineSize = Encoding.ASCII.GetByteCount(line);
-        while (sizeBytes > 0)
+        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sizeBytes);
+        ArgumentException.ThrowIfNullOrEmpty(line);
+
+        using var writer = OpenWriter(filePath);
+
+        var lineBytes = Utf8NoBom.GetByteCount(line) + Utf8NoBom.GetByteCount(Environment.NewLine);
+        var remaining = sizeBytes;
+        while (remaining > 0)
         {
             writer.WriteLine(line);
-            sizeBytes -= lineSize;
+            remaining -= lineBytes;
         }
     }
-    
-    public static void GenerateFromList(string filePath, List<string> lines)
+
+    public static void GenerateFromList(string filePath, IEnumerable<string> lines)
     {
-        using var stream = File.OpenWrite(filePath);
-        using var writer = new StreamWriter(stream);
+        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+        ArgumentNullException.ThrowIfNull(lines);
+
+        using var writer = OpenWriter(filePath);
 
         foreach (var line in lines)
         {
             writer.WriteLine(line);
         }
+    }
+
+    private static StreamWriter OpenWriter(string filePath)
+    {
+        var stream = new FileStream(
+            filePath,
+            FileMode.Create,
+            FileAccess.Write,
+            FileShare.None,
+            BufferSizeBytes,
+            FileOptions.SequentialScan);
+
+        return new StreamWriter(stream, Utf8NoBom, BufferSizeBytes);
     }
 }

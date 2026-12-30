@@ -4,30 +4,70 @@ using TestFileGeneratorTool;
 
 namespace Tests;
 
-public class FixedSizeChunkPreparatorTests
+public sealed class FixedSizeChunkPreparatorTests
 {
-    [Test]
-    public void FixedSizeChunkPreparator_CanHandleFileWithDuplicates_LargerThanChunk()
+    private string _workDir = string.Empty;
+
+    [SetUp]
+    public void SetUp()
     {
-        // Arrange
-        const int chunkSizeBytes = 100000;
-        const string line = "123123112. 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";
-        
+        _workDir = Path.Combine(Path.GetTempPath(), $"FixedSizeChunkPreparatorTests_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(_workDir);
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        if (Directory.Exists(_workDir))
+        {
+            Directory.Delete(_workDir, recursive: true);
+        }
+    }
+
+    [Test]
+    public void PrepareChunks_FileWithDuplicatesLargerThanChunk_PreservesAllBytes()
+    {
+        const int chunkSizeBytes = 100_000;
+        var line = $"123123112. {new string('A', 1_500)}";
+
         var preparator = new FixedSizeChunkPreparator<KeyValueFileLine>(line.Length + 1, chunkSizeBytes);
-        
-        var folder = Directory.GetCurrentDirectory();
-        var tempPath = Path.Combine(folder, "temp");
-        var filePath = Path.Combine(folder, $"duplicates_{Guid.NewGuid():N}.txt");
-        
-        TestFileGenerator.GenerateFromLine(filePath, chunkSizeBytes * 100, line);
-        
-        // Assert
-        Assert.DoesNotThrow(() => preparator.PrepareChunks(filePath, tempPath));
-        Assert.That(new FileInfo(filePath).Length,
-            Is.EqualTo(Directory.GetFiles(tempPath).Sum(x => new FileInfo(x).Length)));
-        
-        // Cleanup
-        File.Delete(filePath);
-        Directory.Delete(tempPath, true);
+        var tempPath = Path.Combine(_workDir, "chunks");
+        var filePath = Path.Combine(_workDir, "duplicates.txt");
+
+        TestFileGenerator.GenerateFromLine(filePath, chunkSizeBytes * 10, line);
+
+        var chunks = preparator.PrepareChunks(filePath, tempPath);
+
+        Assert.That(chunks.Count, Is.GreaterThan(1));
+        Assert.That(
+            chunks.Sum(path => new FileInfo(path).Length),
+            Is.EqualTo(new FileInfo(filePath).Length));
+    }
+
+    [Test]
+    public void PrepareChunks_SmallFileSmallerThanAverageLineSize_ProducesSingleSortedChunk()
+    {
+        var preparator = new FixedSizeChunkPreparator<KeyValueFileLine>(
+            averageLineSizeBytes: KeyValueFileLine.AverageSizeBytes,
+            chunkSizeBytes: 10_000);
+        var tempPath = Path.Combine(_workDir, "chunks");
+        var filePath = Path.Combine(_workDir, "tiny.txt");
+
+        TestFileGenerator.GenerateFromList(filePath, ["3. C", "1. A", "2. B", "4. D", "5. E"]);
+
+        var chunks = preparator.PrepareChunks(filePath, tempPath);
+
+        Assert.That(chunks, Has.Count.EqualTo(1));
+        Assert.That(File.ReadAllLines(chunks[0]), Is.EqualTo(new[] { "1. A", "2. B", "3. C", "4. D", "5. E" }));
+    }
+
+    [TestCase(0, 1024L)]
+    [TestCase(-10, 1024L)]
+    [TestCase(200, 0L)]
+    [TestCase(200, -100L)]
+    public void Constructor_InvalidSizes_ThrowsArgumentOutOfRangeException(int averageLineSizeBytes, long? chunkSizeBytes)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            _ = new FixedSizeChunkPreparator<KeyValueFileLine>(averageLineSizeBytes, chunkSizeBytes));
     }
 }
