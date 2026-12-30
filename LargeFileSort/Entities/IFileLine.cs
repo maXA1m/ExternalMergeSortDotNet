@@ -1,6 +1,9 @@
 namespace LargeFileSort.Entities;
 
-public interface IFileLine : IComparable<IFileLine>
+public interface IFileLine<TSelf> : IComparable<TSelf>
+    where TSelf : IFileLine<TSelf>
 {
-    public string OriginalLine { get; init; }
+    string OriginalLine { get; }
+
+    static abstract TSelf Parse(string line);
 }

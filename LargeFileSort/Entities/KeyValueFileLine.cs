@@ -1,47 +1,65 @@
+using System.Globalization;
+
 namespace LargeFileSort.Entities;
 
-public class KeyValueFileLine : IFileLine
+public readonly record struct KeyValueFileLine : IFileLine<KeyValueFileLine>
 {
     private const string Separator = ". ";
 
-    // public int Id =>
-    //     int.Parse(OriginalLine.Substring(0, OriginalLine.IndexOf(Separator, 1, StringComparison.Ordinal) + 1));
-    
-    // public string Value => 
-    //     OriginalLine.Substring(OriginalLine.IndexOf(Separator, 1, StringComparison.Ordinal) + 1);
-    
-    public string OriginalLine { get; init; } = string.Empty;
+    private readonly long _number;
+    private readonly int _valueStartIndex;
 
-    public static int AverageSizeBytes => 200;
+    public const int AverageSizeBytes = 200;
 
-    public int CompareTo(IFileLine? other)
+    private KeyValueFileLine(string originalLine, long number, int valueStartIndex)
     {
-        if (other is not KeyValueFileLine line)
-        {
-            return 1;
-        }
-        
-        var thisLine = OriginalLine;
-        var otherLine = line.OriginalLine;
-
-        var thisSeparatorId = thisLine.IndexOf(Separator, 1, StringComparison.Ordinal);
-        var otherSeparatorId = otherLine.IndexOf(Separator, 1, StringComparison.Ordinal);
-
-        // Use Span to avoid allocating more strings during Compare
-        var thisValue = thisLine.AsSpan(thisSeparatorId + Separator.Length);
-        var otherValue = otherLine.AsSpan(otherSeparatorId + Separator.Length);
-
-        var result = thisValue.CompareTo(otherValue, StringComparison.Ordinal);
-        if (result != 0)
-        {
-            return result;
-        }
-
-        var thisId = int.Parse(thisLine.AsSpan(0, thisSeparatorId));
-        var otherId = int.Parse(otherLine.AsSpan(0, otherSeparatorId));
-        
-        return thisId.CompareTo(otherId);
+        OriginalLine = originalLine;
+        _number = number;
+        _valueStartIndex = valueStartIndex;
     }
+
+    public string OriginalLine { get; }
+
+    public long Number => _number;
+
+    public ReadOnlySpan<char> Value => OriginalLine.AsSpan(_valueStartIndex);
+
+    public static KeyValueFileLine Parse(string line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+
+        var separatorIndex = line.IndexOf(Separator, StringComparison.Ordinal);
+        if (separatorIndex <= 0)
+        {
+            throw new FormatException($"Line does not match the expected '<Number>. <String>' format: '{line}'.");
+        }
+
+        if (!long.TryParse(line.AsSpan(0, separatorIndex), NumberStyles.Integer, CultureInfo.InvariantCulture, out var number))
+        {
+            throw new FormatException($"Line does not start with a valid integer key: '{line}'.");
+        }
+
+        return new KeyValueFileLine(line, number, separatorIndex + Separator.Length);
+    }
+
+    public int CompareTo(KeyValueFileLine other)
+    {
+        var valueComparison = Value.CompareTo(other.Value, StringComparison.Ordinal);
+        if (valueComparison != 0)
+        {
+            return valueComparison;
+        }
+
+        return _number.CompareTo(other._number);
+    }
+
+    public static bool operator <(KeyValueFileLine left, KeyValueFileLine right) => left.CompareTo(right) < 0;
+
+    public static bool operator <=(KeyValueFileLine left, KeyValueFileLine right) => left.CompareTo(right) <= 0;
+
+    public static bool operator >(KeyValueFileLine left, KeyValueFileLine right) => left.CompareTo(right) > 0;
+
+    public static bool operator >=(KeyValueFileLine left, KeyValueFileLine right) => left.CompareTo(right) >= 0;
 
     public override string ToString() => OriginalLine;
 }
