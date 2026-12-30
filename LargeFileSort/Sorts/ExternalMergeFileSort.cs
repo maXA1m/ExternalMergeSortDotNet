@@ -18,7 +18,7 @@ public class ExternalMergeFileSort<T>(IMerger<T> merger, IPreparator<T> preparat
             throw new ArgumentNullException(nameof(path));
         }
 
-        var folder = Path.GetDirectoryName(path);
+        var folder = Path.GetDirectoryName(Path.GetFullPath(path)) ?? Directory.GetCurrentDirectory();
         var tempFolder = Path.Combine(folder, "temp");
         var sortedFilePath = Path.Combine(folder, $"{Path.GetFileNameWithoutExtension(path)}_sorted.txt");
 
